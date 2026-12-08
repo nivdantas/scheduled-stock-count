@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Typecheck, unit tests, lint, build
+    # This image ships Node.js 22, which the Next.js, Prisma and tsc CLIs run on.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Generate Prisma Client
+        working-directory: packages/database
+        # prisma.config.ts needs DATABASE_URL to load. generate does not connect to it.
+        env:
+          DATABASE_URL: postgresql://user:password@localhost:5432/stockdb?schema=public
+        run: bun run db:generate
+
+      - name: Typecheck
+        run: |
+          (cd packages/database && bunx tsc --noEmit -p .)
+          (cd apps/backend && bunx tsc --noEmit -p .)
+          (cd apps/frontend && bunx tsc --noEmit -p .)
+
+      # api.test.ts calls a running API backed by PostgreSQL, so only the unit test runs here.
+      - name: Unit tests (backend)
+        working-directory: apps/backend
+        run: bun test src/__tests__/contagem.test.ts
+
+      - name: Lint (frontend)
+        working-directory: apps/frontend
+        run: bun run lint
+
+      - name: Build (frontend)
+        working-directory: apps/frontend
+        run: bun run build
